@@ -50,3 +50,11 @@ Acceptance: .venv\Scripts\python -m pytest tests -q --basetemp=.run/pytest-phase
 - Held-out detector report, curve and error artifacts checked by scripts/check_model.py --report.
 - Replay smoke and real WebSocket-to-SQLite breach test passed. The full current suite passed.
 - This commit is the Gate A delivery. Push enhancements and gate-a together before the frontend phase.
+
+## Phase 6 — Simulator performance
+- Repeat the field replay for at least 120 source seconds with the shipping CPU detector, ByteTrack, geometry and SQLite writer.
+- Measure wall throughput and inference timing at the worker. Measure from the end of inference on a breach frame until the new HIGH event reaches the publisher, and record the source-time observation-to-breach delay separately.
+
+Remote verification before Phase 6: origin/enhancements and origin's gate-a tag both resolved to c22c4749fd410a83d14172ae9a1ac7a3e4c0358f. The tree was clean at that point. The benchmark initially missed the root package on its import path when invoked as a script. It now sets the root and backend paths explicitly and is running against the real replay worker.
+
+Acceptance: .venv\Scripts\python scripts/benchmark.py ran 12 complete field replays covering 120 source seconds, 3,600 frames and 12 persisted HIGH incidents. scripts/benchmark.py --check verified the resulting JSON. The i5-1240P Windows 11 laptop with 15.7 GiB of usable RAM processed 44.29 FPS. Mean/p95 detector latency was 20.88/23.41 ms. Mean/p95 inference-completion-to-HIGH-publication latency was 6.37/7.91 ms. See results/benchmark.json for scope and source-time delay.
