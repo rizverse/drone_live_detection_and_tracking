@@ -23,9 +23,12 @@ jobs:
           python-version: '3.12'
           cache: pip
       - run: python -m pip --timeout 30 --retries 2 install -r requirements.txt
+      - run: mkdir -p .run
       - run: python -m pytest tests -q --basetemp=.run/pytest-ci
+      - name: Replay server diagnostics
+        if: failure()
+        run: find .run/pytest-ci -name server.log -exec tail -35 '{}' ';'
       - run: python scripts/render_readme_metrics.py --check
-      - run: bash -n run_demo.sh
       - name: Linux launcher smoke
         run: |
           bash -n run_demo.sh

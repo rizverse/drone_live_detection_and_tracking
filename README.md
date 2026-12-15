@@ -5,7 +5,7 @@ Extended from https://github.com/DivyaJain-DataAnalyst/drone_live_detection_and_
 
 Vesper is a passive drone-monitoring simulation. It decodes a local public video, detects and tracks drones on a CPU, and shows alerts when a track approaches or enters a polygon on a replay plotting plane. The dashboard shows the recorded path, alert ledger and stored incidents. It uses a local video file as its only sensor input.
 
-[Replay screenshot](docs/img/replay-1366.png) · [Wide screenshot](docs/img/replay-1920.png) · [Model card](docs/MODEL_CARD.md)
+[Replay screenshot](docs/img/replay-1366.png) · [Wide screenshot](docs/img/replay-1920.png) · [Model card](docs/MODEL_CARD.md) · [Handoff](HANDOFF.md)
 
 ## Run the demo
 

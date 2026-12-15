@@ -72,3 +72,11 @@ Acceptance: npm run build succeeded. Playwright started the built app with the r
 Resumed on a93b722 with Phase 8 changes uncommitted. Queried origin and verified gate-a still resolves to c22c474. In this session the saved-report checks, benchmark --check, README metrics --check, 31 unit/API tests, field smoke, frontend build and one Playwright test passed. Training, held-out inference and the full benchmark were not rerun.
 
 Both launchers served the built dashboard at /demo and persisted a HIGH incident during isolated HTTP replay checks. Git Bash on Windows delegates to the PowerShell launcher so npm can use its native command runner. The native Bash path will also be exercised on the hosted Linux runner. requirements.txt was generated from the installed pip freeze and pip check found no broken dependencies. The result-table generator check passed. Phase 8 includes the application draft and pinned CI workflow.
+
+## Phase 9 — Final checks and handoff
+- Run the local test suite, real-replay smoke test, dashboard build and browser test once more. Check checked-in measurement artifacts without regenerating them.
+- Write the handoff and push the final commit, then open an unmerged pull request against the fork's existing default branch if main is absent.
+
+Final local checks returned 31 unit/API passes, one Playwright pass and a successful production build. The real smoke replay processed 300 frames and returned five saved detections. The saved held-out report and benchmark passed their validators, and the README table matched the JSON. Playwright sometimes logs a Windows socket reset during test teardown after the scenario has passed.
+
+The first hosted CI run installed the pinned Python environment, then failed because pytest's explicit scratch directory had no parent in a fresh checkout. The workflow now creates .run before starting pytest. Added HANDOFF.md and verified the fork has only dev as a base branch.
