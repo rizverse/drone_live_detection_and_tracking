@@ -126,6 +126,8 @@ class DroneTracker:
     def status_event(self, name="status_update"):
         return {"event": name, "is_running": self.is_running, "replay_state": self.replay_state,
                 "frames_processed": self.frames_processed, "replay_id": self.replay_id,
+                "replay_seconds": self.frames_processed / self.replay_fps if self.replay_fps else 0.0,
+                "source_label": self.video_path.name if self.video_path else None,
                 "total_detections_today": self.daily_id_counter,
                 "timestamp": datetime.datetime.now().isoformat()}
 

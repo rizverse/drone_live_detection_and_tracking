@@ -1,6 +1,6 @@
 # Modified for the replay demo: configurable checkpoint and shared database.
 from fastapi import FastAPI, HTTPException, Depends, WebSocket, WebSocketDisconnect, Query, Path as RoutePath
-from fastapi.responses import StreamingResponse, JSONResponse
+from fastapi.responses import StreamingResponse, JSONResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from sqlmodel import Session, select
@@ -94,6 +94,17 @@ app.mount("/static", StaticFiles(directory=BACKEND_DIR / "static"), name="static
 # Global tracker instance
 DEFAULT_TRACKER = "bytetrack"
 PROJECT_DIR = BACKEND_DIR.parent
+WEB_DIST = PROJECT_DIR / "frontend" / "dist"
+if (WEB_DIST / "assets").is_dir():
+    app.mount("/assets", StaticFiles(directory=WEB_DIST / "assets"), name="demo_assets")
+
+
+@app.get("/demo", include_in_schema=False)
+def replay_dashboard():
+    index = WEB_DIST / "index.html"
+    if not index.is_file():
+        raise HTTPException(status_code=503, detail="Build the replay dashboard first")
+    return FileResponse(index)
 MODEL_CONFIG = PROJECT_DIR / "config" / "model.json"
 MODEL_PROFILE = json.loads(MODEL_CONFIG.read_text(encoding="utf-8")) if MODEL_CONFIG.is_file() else {}
 MODEL_PATH = os.getenv("MODEL_PATH") or str(

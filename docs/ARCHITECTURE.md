@@ -19,3 +19,5 @@ Each press of replay start creates a fresh replay identity. The incident table h
 ## Benchmark scope
 
 `scripts/benchmark.py` runs the shipped worker, detector, tracker, alert rules and SQLite writer repeatedly on the field demo. Wall throughput includes capture startup, decoding, inference, association and incident writes. Inference latency includes the model's preprocessing and NMS. Detection-to-alert latency measures the interval from completion of prediction on a breach frame through geometry and durable incident storage to the publication callback. The asynchronous WebSocket transport and browser are outside that timing window. A separate source-time delay measures how much replay time elapsed between first observation and breach. The test suite exercises WebSocket delivery separately.
+
+The React view is built to frontend/dist and served by FastAPI at /demo. It uses the same-origin WebSocket, zone and incident endpoints. The plot renders image-plane tracks and a selectable history of events without network tiles. Playback, selection and export operate with self-hosted fonts and assets.

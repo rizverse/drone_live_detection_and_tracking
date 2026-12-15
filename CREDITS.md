@@ -18,3 +18,5 @@ Replay samples and source licenses are listed in [samples/README.md](samples/REA
 The integrated demo and the fine-tuned PyTorch checkpoint and ONNX export in models/ are distributed under [AGPL-3.0](licenses/AGPL-3.0.txt), following the published Ultralytics model terms. The inherited Apache-2.0 license and attribution remain in [LICENSE.md](LICENSE.md). Phase 2 added corpus preparation, training and held-out evaluation, and replaced the startup checkpoint with the measured export.
 
 Phase 3 added configurable ByteTrack and BoT-SORT from the same AGPL-licensed Ultralytics distribution alongside DeepSORT. Their matching code requires lap 0.5.14. Its installed license is BSD 2-Clause, copyright Tomas Kazmar.
+
+The frontend self-hosts Big Shoulders Display, Instrument Sans and JetBrains Mono through Fontsource. See the copies of their SIL Open Font License 1.1 and copyright notices for [Big Shoulders Display](licenses/big-shoulders-display-OFL.txt), [Instrument Sans](licenses/instrument-sans-OFL.txt) and [JetBrains Mono](licenses/jetbrains-mono-OFL.txt). Phase 7 replaced the React application entry with an offline canvas, an alert ledger and an incident view.

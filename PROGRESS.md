@@ -58,3 +58,9 @@ Acceptance: .venv\Scripts\python -m pytest tests -q --basetemp=.run/pytest-phase
 Remote verification before Phase 6: origin/enhancements and origin's gate-a tag both resolved to c22c4749fd410a83d14172ae9a1ac7a3e4c0358f. The tree was clean at that point. The benchmark initially missed the root package on its import path when invoked as a script. It now sets the root and backend paths explicitly and is running against the real replay worker.
 
 Acceptance: .venv\Scripts\python scripts/benchmark.py ran 12 complete field replays covering 120 source seconds, 3,600 frames and 12 persisted HIGH incidents. scripts/benchmark.py --check verified the resulting JSON. The i5-1240P Windows 11 laptop with 15.7 GiB of usable RAM processed 44.29 FPS. Mean/p95 detector latency was 20.88/23.41 ms. Mean/p95 inference-completion-to-HIGH-publication latency was 6.37/7.91 ms. See results/benchmark.json for scope and source-time delay.
+
+## Phase 7 — Offline plotting interface
+- Use the dusk survey-table brief with a live canvas, ruled alert queue, event timeline and incident view. Retain the upstream frontend in Git history and replace only its application entry and runtime surface.
+- Verify real backend replay and incident export in Playwright. Capture 1366×768 and 1920×1080 screenshots and check the layout at 1024 pixels wide.
+
+Acceptance: npm run build succeeded. Playwright started the built app with the real backend, selected the recorded HIGH event, checked the incident table and JSON download, and observed no external HTTP requests. The 1024px check had no horizontal overflow. Reviewed docs/img/replay-1366.png and docs/img/replay-1920.png after one refinement to fit the timeline and reveal the selected breach position. The lowest tested text token contrast was 5.91:1 on the selected-row background. The full backend suite still passed all 31 tests. Font license files match the installed Fontsource packages.
