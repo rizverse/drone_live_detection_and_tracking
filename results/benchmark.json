@@ -1,0 +1,29 @@
+{
+  "cpu": "12th Gen Intel(R) Core(TM) i5-1240P",
+  "logical_cores": 16,
+  "ram_gib": 15.711418151855469,
+  "os": "Windows-11-10.0.26200-SP0",
+  "clip": "drone-field-demo.mp4",
+  "replays": 12,
+  "frames": 3600,
+  "simulated_seconds": 120.0,
+  "wall_seconds": 81.27374040102586,
+  "fps": 44.29474984461967,
+  "inference_ms": {
+    "mean": 20.881847693300287,
+    "p95": 23.405050090514123,
+    "count": 3600
+  },
+  "detection_to_alert_ms": {
+    "mean": 6.373133316325645,
+    "p95": 7.906669983640313,
+    "count": 12
+  },
+  "first_observation_to_breach_source_s": {
+    "mean": 0.46666666666666656,
+    "p95": 0.46666666666666656,
+    "count": 12
+  },
+  "persisted_high_incidents": 12,
+  "scope": "Local CPU decode, inference, association, geometry, SQLite and dispatch to the publisher. Latency starts after model prediction on the breach frame and ends after incident persistence. The worker is unpaced. WebSocket transport, JPEG streaming and browser rendering are excluded."
+}

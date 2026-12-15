@@ -1,3 +1,4 @@
+# Modified for the replay demo. The shipped model uses ONNX Runtime.
 fastapi
 uvicorn
 opencv-python-headless
@@ -9,3 +10,6 @@ websockets
 python-dateutil
 numpy 
 Pillow
+
+onnxruntime
+lap>=0.5.12

@@ -1,19 +1,21 @@
+# Modified for the replay demo: CPU defaults and class-aware detection.
 import cv2
 import numpy as np
 import datetime
 from ultralytics import YOLO
-from deep_sort_realtime.deepsort_tracker import DeepSort
+from tracking import Tracker, drone_detections
 import threading
-import json
+from pathlib import Path
+from math import isfinite
 import os
-import queue
-import time
 from sqlmodel import Session, select
 from database import engine
-from models import Detection, DetectionCreate
-from typing import Optional, Callable
-import asyncio
+from models import Detection
 import logging
+from collections import deque
+from uuid import uuid4
+from alerts import Level, Sample, assess
+from incidents import SEVERITY, ZoneConfig, record_incident
 # Add this for device detection
 try:
     import torch
@@ -24,82 +26,51 @@ except ImportError:
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
-
 class DroneTracker:
-    def __init__(self, model_path: str, confidence_threshold: float = 0.5):
+    def __init__(self, model_path: str, confidence_threshold: float = 0.5,
+                 video_path: str | None = None, image_size: int = 640, nms_iou: float = 0.7,
+                 tracker_name: str = "deepsort", zones: ZoneConfig | None = None, publish=None):
         # Initialize YOLO model
         self.device = self._detect_device()
-        self.model = YOLO(model_path)
-        self.model.to(self.device)
+        if self.device == "cpu" and TORCH_AVAILABLE:
+            torch.set_num_threads(min(4, torch.get_num_threads()))
+        self.model = YOLO(model_path, task="detect")
+        if Path(model_path).suffix.lower() == ".pt":
+            self.model.to(self.device)
         self.confidence_threshold = confidence_threshold
+        self.image_size = image_size
+        self.nms_iou = nms_iou
+        self.predict_frame(np.zeros((image_size, image_size, 3), dtype=np.uint8))
         
-        # Initialize DeepSORT tracker
-        self.tracker = DeepSort(
-            max_age=40,
-            n_init=5,
-            embedder='mobilenet', 
-            embedder_gpu=True,        # Keep tracks for 50 frames without detection          # Require 3 consecutive detections to confirm track
-            max_cosine_distance=0.85,  # Increase distance threshold
-            nn_budget=None,    # No limit on stored features
-            bgr=True,
-            polygon=False
-            
-        )
+        self.tracker = Tracker(tracker_name, self.device)
         # Tracking variables
         self.daily_id_counter = 0
         self.tracked_objects = {}
         self.current_date = datetime.date.today()
-        self.first_detection_alert_shown = False
+        self.zones = zones
+        self.publish = publish
+        self.replay_id = None
         
         # Threading and streaming variables
         self.is_running = False
         self.thread = None
         self.cap = None
-        self.frame_queue = queue.Queue(maxsize=10)
+        self.video_path = Path(video_path).expanduser() if video_path else None
+        self.replay_state = "idle"
+        self.frames_processed = 0
+        self.replay_fps = 0.0
         self.latest_frame = None
         self.frame_lock = threading.Lock()
-        
-        # Callback for new detections (WebSocket broadcasting)
-        self.on_new_detection: Optional[Callable] = None
-        self.on_status_update: Optional[Callable] = None
         
         # Load existing daily data
         self.load_daily_data()
 
     def _detect_device(self):
-        """Detect the best available device for inference"""
-        try:
-            import torch
-            
-            if torch.cuda.is_available():
-                device = 'cuda'
-                device_name = torch.cuda.get_device_name(0)
-                logger.info(f"Using CUDA GPU: {device_name}")
-            elif hasattr(torch.backends, 'mps') and torch.backends.mps.is_available():
-                device = 'mps'  # Apple Silicon GPU
-                logger.info("Using Apple Silicon GPU (MPS)")
-            else:
-                device = 'cpu'
-                logger.info("Using CPU for inference")
-                
-            return device
-            
-        except ImportError:
-            logger.warning("PyTorch not available, defaulting to CPU")
-            return 'cpu'
-        except Exception as e:
-            logger.error(f"Error detecting device: {e}, defaulting to CPU")
-            return 'cpu'
+        """Default to CPU and allow CUDA only when requested and available."""
+        if os.getenv("REPLAY_DEVICE") == "cuda" and TORCH_AVAILABLE and torch.cuda.is_available():
+            return "cuda"
+        return "cpu"
 
-        
-    def set_callbacks(self, on_new_detection: Optional[Callable] = None, 
-                     on_status_update: Optional[Callable] = None):
-        """Set callback functions for WebSocket broadcasting"""
-        self.on_new_detection = on_new_detection
-        self.on_status_update = on_status_update
-        
     def load_daily_data(self):
         """Load existing daily tracking data from database"""
         try:
@@ -128,35 +99,9 @@ class DroneTracker:
         center_y = int((y1 + y2) / 2)
         return center_x, center_y
         
-    def process_detections(self, results, frame):
-        """Process YOLO detections and prepare for DeepSORT tracking"""
-        detections = []
-        
-        for result in results:
-            boxes = result.boxes
-            if boxes is not None:
-                for box in boxes:
-                    confidence = float(box.conf[0])
-                    logger.debug(f"Detected box with confidence: {confidence}")
-                    
-                    if confidence and confidence >= self.confidence_threshold:
-                        x1, y1, x2, y2 = box.xyxy[0].cpu().numpy()
-                        x1, y1, x2, y2 = int(x1), int(y1), int(x2), int(y2)
-                        width = x2 - x1
-                        height = y2 - y1
-                        if width > 0 and height > 0:
-                            # DeepSort expects [x, y, w, h] format
-                            detection = ([x1, y1, width, height], confidence, 'drone')
-                            detections.append(detection)
-                            logger.debug(f"Valid detection: bbox=[{x1}, {y1}, {width}, {height}], conf={confidence:.3f}")
-                       
-                        
-        return detections
-        
     def save_detection_to_db(self, daily_id: int, center_x: int, center_y: int, 
                            start_time: datetime.datetime, confidence: float = None):
         """Save detection to database"""
-        print(daily_id,center_x,center_y,start_time,start_time.date(),confidence)
         try:
             if confidence is None:
                 confidence = 0.5 
@@ -178,90 +123,71 @@ class DroneTracker:
         except Exception as e:
             logger.error(f"Error saving detection to database: {e}")
             
-    def update_tracking_info(self, track_id, bbox, confidence=None):
-        """Update tracking information for each drone"""
-        current_time = datetime.datetime.now()
-        
-        if track_id not in self.tracked_objects:
-            # New drone detected - assign daily ID
+    def status_event(self, name="status_update"):
+        return {"event": name, "is_running": self.is_running, "replay_state": self.replay_state,
+                "frames_processed": self.frames_processed, "replay_id": self.replay_id,
+                "replay_seconds": self.frames_processed / self.replay_fps if self.replay_fps else 0.0,
+                "source_label": self.video_path.name if self.video_path else None,
+                "total_detections_today": self.daily_id_counter,
+                "timestamp": datetime.datetime.now().isoformat()}
+
+    def update_tracking_info(self, track, frame_shape):
+        now = datetime.datetime.now()
+        seconds = self.frames_processed / self.replay_fps
+        center_x, center_y = self.get_bounding_box_center(track.box)
+        new = track.id not in self.tracked_objects
+        if new:
             self.daily_id_counter += 1
-            center_x, center_y = self.get_bounding_box_center(bbox)
-            
-            self.tracked_objects[track_id] = {
-                'daily_id': self.daily_id_counter,
-                'start_time': current_time,
-                'end_time': current_time,
-                'last_seen': current_time,
-                'center_x': center_x,
-                'center_y': center_y,
-                'confidence': confidence
+            self.tracked_objects[track.id] = {
+                "daily_id": self.daily_id_counter, "start_time": now, "first_seen_s": seconds,
+                "history": deque(maxlen=5), "peaks": {},
             }
-            
-            # Save to database
-            self.save_detection_to_db(
-                self.daily_id_counter, center_x, center_y, current_time, confidence
-            )
-            
-            # Show first detection alert
-            if self.daily_id_counter == 1:
-                self.show_first_detection_alert()
-                
-            # Trigger callback for WebSocket broadcasting
-            if self.on_new_detection:
-                detection_data = {
-                    "event": "new_drone",
-                    "daily_id": self.daily_id_counter,
-                    "center": [center_x, center_y],
-                    "timestamp": current_time.isoformat(),
-                    "confidence": confidence
-                }
-                # Schedule callback in thread-safe manner
-                threading.Thread(target=self._async_callback, 
-                               args=(self.on_new_detection, detection_data)).start()
-                
-            logger.info(f"New drone detected - Daily ID: {self.daily_id_counter}")
-            
-        else:
-            # Update existing drone info
-            self.tracked_objects[track_id]['end_time'] = current_time
-            self.tracked_objects[track_id]['last_seen'] = current_time
-            
-    def _async_callback(self, callback, data):
-        """Execute callback in a thread-safe manner"""
-        try:
-            if asyncio.iscoroutinefunction(callback):
-                # Run async callback
-                loop = asyncio.new_event_loop()
-                asyncio.set_event_loop(loop)
-                loop.run_until_complete(callback(data))
-                loop.close()
-            else:
-                callback(data)
-        except Exception as e:
-            logger.error(f"Error in callback: {e}")
-            
-    def show_first_detection_alert(self):
-        """Show alert for first detection of the day"""
-        if not self.first_detection_alert_shown:
-            logger.info("🚨 ALERT: First drone detected today! 🚨")
-            self.first_detection_alert_shown = True
-            
+            self.save_detection_to_db(self.daily_id_counter, center_x, center_y, now, track.confidence)
+        entry = self.tracked_objects[track.id]
+        entry["last_seen_s"] = seconds
+        if self.zones is None:
+            return Level.LOW
+
+        height, width = frame_shape[:2]
+        position = Sample(center_x * self.zones.width / width, center_y * self.zones.height / height, seconds)
+        history = entry["history"]
+        if history and seconds - history[-1].seconds > 0.5:
+            history.clear()
+        history.append(position)
+        measured = []
+        new_breaches = []
+        for zone in self.zones.zones:
+            alert = assess(tuple(history), zone.polygon, self.zones.approach_distance_px)
+            measured.append((zone.id, alert))
+            peak = entry["peaks"].get(zone.id, Level.LOW)
+            if SEVERITY[alert.level] > SEVERITY[peak]:
+                with Session(engine) as session:
+                    record_incident(session, self.replay_id, track.id, zone.id,
+                                    entry["first_seen_s"], alert.level, seconds)
+                entry["peaks"][zone.id] = alert.level
+                if alert.level == Level.HIGH:
+                    new_breaches.append(zone.id)
+
+        zone_id, alert = max(measured, key=lambda pair: (SEVERITY[pair[1].level], -pair[1].distance_px))
+        if self.publish:
+            self.publish({
+                "event": "new_drone" if new else "track_update",
+                "replay_id": self.replay_id, "replay_seconds": seconds, "track_id": track.id,
+                "daily_id": entry["daily_id"], "center": [position.x, position.y],
+                "timestamp": now.isoformat(), "confidence": track.confidence,
+                "alert_level": alert.level, "zone_id": zone_id, "distance_px": alert.distance_px,
+                "speed_px_s": alert.speed_px_s, "heading_toward_zone": alert.toward,
+                "new_breaches": new_breaches,
+            })
+        return alert.level
+
     def draw_tracking_info(self, frame, tracks):
         """Draw bounding boxes and tracking information on frame"""
         for track in tracks:
-            if not track.is_confirmed():
-                continue
-            track_id = track.track_id
-            bbox = track.to_ltwh()
-            
-            x1 = int(bbox[0])
-            y1 = int(bbox[1])
-            x2 = int(bbox[0] + bbox[2])
-            y2 = int(bbox[1] + bbox[3])
-            
-            # Update tracking info
-            self.update_tracking_info(track_id, [x1, y1, x2, y2])
-            
+            track_id = track.id
+            x1, y1, x2, y2 = track.box
+            alert_level = self.update_tracking_info(track, frame.shape)
+
             center_x, center_y = self.get_bounding_box_center([x1, y1, x2, y2])
             daily_id = self.tracked_objects[track_id]['daily_id']
             start_time = self.tracked_objects[track_id]['start_time']
@@ -275,7 +201,7 @@ class DroneTracker:
             cv2.circle(frame, (center_x, center_y), 5, (0, 0, 255), -1)
             
             # Draw tracking information
-            info_text = f"Drone ID: {daily_id}"
+            info_text = f"Drone {daily_id} | {alert_level}"
             time_text = f"Duration: {str(duration).split('.')[0]}"
             center_text = f"Center: ({center_x}, {center_y})"
             
@@ -284,85 +210,48 @@ class DroneTracker:
             cv2.putText(frame, center_text, (x1, y1-10), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 2)
             
     def cleanup_inactive_tracks(self):
-        """Remove tracks that haven't been seen for a while"""
-        current_time = datetime.datetime.now()
-        inactive_threshold = datetime.timedelta(seconds=5)
-        
-        inactive_tracks = []
-        for track_id, info in self.tracked_objects.items():
-            if current_time - info['last_seen'] > inactive_threshold:
-                inactive_tracks.append(track_id)
-                
-        for track_id in inactive_tracks:
-            info = self.tracked_objects[track_id]
-            total_duration = info['end_time'] - info['start_time']
-            logger.info(f"Drone ID {info['daily_id']} left | Total Duration: {str(total_duration).split('.')[0]}")
+        seconds = self.frames_processed / self.replay_fps
+        horizon = max(10.0, 41.0 / self.replay_fps)
+        expired = [track_id for track_id, entry in self.tracked_objects.items()
+                   if seconds - entry["last_seen_s"] > horizon]
+        for track_id in expired:
             del self.tracked_objects[track_id]
-            
+
+    def predict_frame(self, frame):
+        return self.model(frame, verbose=False, device=self.device, rect=False,
+                          imgsz=self.image_size, conf=self.confidence_threshold, iou=self.nms_iou)
+
     def capture_frames(self):
-        """Main camera capture loop running in separate thread"""
-        self.cap = cv2.VideoCapture(2)
-        self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1920)
-        self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 1080)
-        
-        if not self.cap.isOpened():
-            logger.error("Failed to open camera")
-            self.is_running = False
-            return
-            
-        logger.info("Camera started successfully")
-        
-        while self.is_running:
-            try:
-                # Check if date has changed
-                if datetime.date.today() != self.current_date:
-                    self.current_date = datetime.date.today()
-                    self.daily_id_counter = 0
-                    self.tracked_objects = {}
-                    self.first_detection_alert_shown = False
-                    logger.info(f"New day started: {self.current_date}")
-                    
+        """Process each decoded frame exactly once on the replay worker."""
+        try:
+            while self.is_running:
                 ret, frame = self.cap.read()
                 if not ret:
-                    logger.error("Failed to grab frame from webcam")
+                    self.replay_state = "finished" if self.frames_processed else "error"
                     break
-                    
-                # Run YOLO detection
-                results = self.model(frame, verbose=False,device=self.device)
-                
-                # Process detections for DeepSORT
-                detections = self.process_detections(results, frame)
-                
-                # Update tracker with detections
-                tracks = self.tracker.update_tracks(detections, frame=frame)
-                
-                # Draw tracking information
+
+                results = self.predict_frame(frame)
+                detections = drone_detections(results, self.confidence_threshold)
+                tracks = self.tracker.update(detections, frame)
                 if tracks:
                     self.draw_tracking_info(frame, tracks)
-                    
-                # Cleanup inactive tracks
                 self.cleanup_inactive_tracks()
-                
-                # Add status information to frame
-                status_text = f"Date: {self.current_date} | Drones detected today: {self.daily_id_counter}"
-                cv2.putText(frame, status_text, (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 255), 2)
-                
-                # Store latest frame for streaming
+
                 with self.frame_lock:
                     self.latest_frame = frame.copy()
-                    
-                # Small delay to prevent overwhelming the system
-                time.sleep(0.011)  # ~30 FPS
-                
-            except Exception as e:
-                logger.error(f"Error in capture loop: {e}")
-                break
-                
-        # Cleanup
-        if self.cap:
+                    self.frames_processed += 1
+        except Exception:
+            self.replay_state = "error"
+            logger.exception("Replay pipeline failed")
+        finally:
             self.cap.release()
-        logger.info("Camera capture stopped")
-        
+            self.cap = None
+            if self.replay_state == "running":
+                self.replay_state = "stopped"
+            self.is_running = False
+            if self.publish:
+                self.publish(self.status_event("camera_stopped"))
+
     def get_latest_frame(self):
         """Get the latest frame for streaming"""
         with self.frame_lock:
@@ -372,53 +261,44 @@ class DroneTracker:
             
     def start(self):
         """Start the camera capture in a separate thread"""
-        if self.is_running:
-            logger.warning("Camera is already running")
+        if self.thread is not None and self.thread.is_alive():
             return False
-            
+        if self.video_path is None or not self.video_path.is_file():
+            logger.error("Set REPLAY_VIDEO to a readable local video file")
+            self.replay_state = "error"
+            return False
+        capture = cv2.VideoCapture(str(self.video_path))
+        fps = capture.get(cv2.CAP_PROP_FPS)
+        if not capture.isOpened() or not isfinite(fps) or fps <= 0:
+            capture.release()
+            self.replay_state = "error"
+            logger.error("Replay requires a decodable video with finite positive FPS")
+            return False
+
+        self.cap = capture
+        self.latest_frame = None
+        self.frames_processed = 0
+        self.replay_fps = fps
+        self.tracked_objects.clear()
+        self.tracker.reset()
+        self.replay_id = uuid4().hex
+        self.replay_state = "running"
         self.is_running = True
-        self.thread = threading.Thread(target=self.capture_frames)
-        self.thread.daemon = True
+        self.thread = threading.Thread(target=self.capture_frames, daemon=True)
+        if self.publish:
+            self.publish(self.status_event("camera_started"))
         self.thread.start()
-        
-        # Trigger status update callback
-        if self.on_status_update:
-            status_data = {
-                "event": "camera_started",
-                "message": "Camera started successfully",
-                "is_running": True,
-                "total_detections_today": self.daily_id_counter
-            }
-            threading.Thread(target=self._async_callback, 
-                           args=(self.on_status_update, status_data)).start()
-            
         return True
-        
+
     def stop(self):
-        """Stop the camera capture"""
+        """Request worker shutdown and wait briefly for capture to close."""
         if not self.is_running:
-            logger.warning("Camera is not running")
             return False
-            
         self.is_running = False
-        
         if self.thread and self.thread.is_alive():
             self.thread.join(timeout=2)
-            
-        # Trigger status update callback
-        if self.on_status_update:
-            status_data = {
-                "event": "camera_stopped",
-                "message": "Camera stopped successfully",
-                "is_running": False,
-                "total_detections_today": self.daily_id_counter
-            }
-            threading.Thread(target=self._async_callback, 
-                           args=(self.on_status_update, status_data)).start()
-            
-        logger.info("Camera tracking stopped")
         return True
-        
+
     def is_camera_running(self):
         """Check if camera is currently running"""
         return self.is_running

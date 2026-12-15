@@ -1,3 +1,4 @@
+# Modified for the replay demo.
 drone_venv/
 deep_sort/
 __pycache__/
@@ -9,3 +10,17 @@ lms.py
 .DS_Store
 backend/.DS_Store
 backend/drone_tracking.db
+
+# Replay demo outputs and local inputs
+.venv/
+.run/
+.env
+*.db
+*.onnx
+*.pt
+data/local/
+frontend/dist/
+
+# Published, licensed demo model artifacts
+!models/replay.pt
+!models/replay.onnx

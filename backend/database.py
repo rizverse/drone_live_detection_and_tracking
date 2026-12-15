@@ -1,13 +1,10 @@
+# Modified for the replay demo: remove import-time diagnostics.
 from sqlmodel import SQLModel, create_engine, Session
 from typing import Generator
 import os
 
 # Database configuration
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./drone_tracking.db")
-print(DATABASE_URL)
-for i in range(10):
-    print(i)
-
 
 # Create engine
 if DATABASE_URL.startswith("sqlite"):
