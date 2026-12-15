@@ -20,3 +20,7 @@ backend/drone_tracking.db
 *.pt
 data/local/
 frontend/dist/
+
+# Published, licensed demo model artifacts
+!models/replay.pt
+!models/replay.onnx

@@ -32,14 +32,18 @@ logger = logging.getLogger(__name__)
 
 class DroneTracker:
     def __init__(self, model_path: str, confidence_threshold: float = 0.5,
-                 video_path: str | None = None):
+                 video_path: str | None = None, image_size: int = 640, nms_iou: float = 0.7):
         # Initialize YOLO model
         self.device = self._detect_device()
         if self.device == "cpu" and TORCH_AVAILABLE:
             torch.set_num_threads(min(4, torch.get_num_threads()))
-        self.model = YOLO(model_path)
-        self.model.to(self.device)
+        self.model = YOLO(model_path, task="detect")
+        if Path(model_path).suffix.lower() == ".pt":
+            self.model.to(self.device)
         self.confidence_threshold = confidence_threshold
+        self.image_size = image_size
+        self.nms_iou = nms_iou
+        self.predict_frame(np.zeros((image_size, image_size, 3), dtype=np.uint8))
         
         # Initialize DeepSORT tracker
         self.tracker = DeepSort(
@@ -291,6 +295,10 @@ class DroneTracker:
             logger.info(f"Drone ID {info['daily_id']} left | Total Duration: {str(total_duration).split('.')[0]}")
             del self.tracked_objects[track_id]
             
+    def predict_frame(self, frame):
+        return self.model(frame, verbose=False, device=self.device, rect=False,
+                          imgsz=self.image_size, conf=self.confidence_threshold, iou=self.nms_iou)
+
     def capture_frames(self):
         """Process each decoded frame exactly once on the replay worker."""
         try:
@@ -300,7 +308,7 @@ class DroneTracker:
                     self.replay_state = "finished" if self.frames_processed else "error"
                     break
 
-                results = self.model(frame, verbose=False, device=self.device)
+                results = self.predict_frame(frame)
                 detections = self.process_detections(results, frame)
                 tracks = self.tracker.update_tracks(detections, frame=frame)
                 if tracks:

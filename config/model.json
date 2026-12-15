@@ -1,0 +1,6 @@
+{
+  "file": "models/replay.onnx",
+  "imgsz": 416,
+  "confidence": 0.28,
+  "nms": 0.4
+}

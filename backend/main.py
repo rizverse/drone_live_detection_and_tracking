@@ -53,7 +53,11 @@ async def lifespan(app: FastAPI):
             logger.error(f"FATAL: Model file not found at '{MODEL_PATH}'. Tracker cannot be initialized.")
             tracker = None
         else:
-            tracker = DroneTracker(MODEL_PATH, confidence_threshold=0.5, video_path=os.getenv("REPLAY_VIDEO"))
+            tracker = DroneTracker(
+                MODEL_PATH, confidence_threshold=MODEL_PROFILE.get("confidence", 0.5),
+                video_path=os.getenv("REPLAY_VIDEO"), image_size=MODEL_PROFILE.get("imgsz", 640),
+                nms_iou=MODEL_PROFILE.get("nms", 0.7),
+            )
             
             # Define and set callbacks for WebSocket broadcasting
             async def on_new_detection(data):
@@ -98,7 +102,12 @@ app.add_middleware(
 app.mount("/static", StaticFiles(directory=BACKEND_DIR / "static"), name="static")
 
 # Global tracker instance
-MODEL_PATH = os.getenv("MODEL_PATH") or str(BACKEND_DIR.parent / ".run" / "weights" / "yolov8n.pt")
+PROJECT_DIR = BACKEND_DIR.parent
+MODEL_CONFIG = PROJECT_DIR / "config" / "model.json"
+MODEL_PROFILE = json.loads(MODEL_CONFIG.read_text(encoding="utf-8")) if MODEL_CONFIG.is_file() else {}
+MODEL_PATH = os.getenv("MODEL_PATH") or str(
+    PROJECT_DIR / MODEL_PROFILE.get("file", ".run/weights/yolov8n.pt")
+)
 tracker: Optional[DroneTracker] = None
 
 # WebSocket connection manager

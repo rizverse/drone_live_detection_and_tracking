@@ -14,3 +14,16 @@ Acceptance: .venv\Scripts\python scripts/smoke_test.py -> GET /health: 200, dete
 - Check actual decoding, inference and EOF over HTTP with a smoke-test replay option. Find and credit small, freely licensed clips.
 
 Acceptance: .venv\Scripts\python scripts/smoke_test.py --replay samples/quadcopter-hover.webm -> health HTTP 200 with detector and tracker initialized. Replay reached EOF after 256 inferred frames and returned the last processed JPEG. OpenCV decoded the first frame of both attributed Wikimedia originals at 1920x1080. No camera device is opened. Inference runs sequentially, with up to four PyTorch CPU threads to limit contention.
+
+## Phase 2 — Detector evaluation
+- Look for a reusable licensed annotated corpus with video identities and hard negatives. Fix source-level splits before tuning or looking at test predictions.
+- Use official YOLOv8n as the baseline unless a source-verified drone checkpoint fits the split. Preserve the actual label mapping and measure results with seed 42.
+- Compare validation sizes and thresholds where usable, then run the two locked models on the test split together. Compare ONNX CPU detections and timing.
+
+Data preparation completed. scripts/check_model.py verified 1,016 images from 220 disjoint source sequences with no exact cross-split PNG duplicate. Reviewed twenty validation crops spanning all four classes. Excluded eleven bird recordings whose decoder row counts diverged from video frame counts by more than two. Source provenance, split support and alignment assumptions are in data/README.md. CPU training is active under .run/train.log with a four-hour process deadline.
+
+The initial validation policy allowed at most 5% of bird-positive frames to contain a drone prediction. Its selected operating point recalled 21 of 102 validation drone boxes. Since recall is the first priority and the test split remains unopened for inference, refined the confidence grid and allowed up to 10% on validation with the same 70% minimum drone precision.
+
+Fine-tuning ran eight CPU epochs in about eight minutes. Trainer validation selected epoch seven by mAP50-95. Validation inference selected 416 pixels, confidence 0.28 and NMS IoU 0.40. The final validation round reached 68.6% drone recall with 9.8% bird-frame false positives. The locked test command finished once and wrote results/model_metrics.json. On the held-out 204 frames from 34 source videos, drone precision was 84.0%, recall was 77.5%, AP50 was 0.8055 and AP50-95 was 0.2660. Overall mAP50-95 was 0.1991. The bird-frame false-positive count was 1 of 39. The official COCO baseline had no true positive at its operating point. Its validation AP had a small nonzero value and its held-out AP was zero.
+
+Acceptance commands: scripts/check_model.py --report verified the source split, metrics JSON and PR image. scripts/compare_backends.py reported PyTorch median 29.92 ms and ONNX Runtime median 21.08 ms on CPU, with matching detections on the 24-frame validation parity sample. The default ONNX export loaded and processed all 256 frames of the replay smoke test. The licensed model files, report and representative derived error images are included. The training corpus and intermediate outputs stay under ignored local directories.
