@@ -1,3 +1,4 @@
+# Modified for the replay demo: CPU defaults and class-aware detection.
 import cv2
 import numpy as np
 import datetime
@@ -40,7 +41,8 @@ class DroneTracker:
             max_age=40,
             n_init=5,
             embedder='mobilenet', 
-            embedder_gpu=True,        # Keep tracks for 50 frames without detection          # Require 3 consecutive detections to confirm track
+            embedder_gpu=self.device == "cuda",
+            half=self.device == "cuda",
             max_cosine_distance=0.85,  # Increase distance threshold
             nn_budget=None,    # No limit on stored features
             bgr=True,
@@ -69,31 +71,11 @@ class DroneTracker:
         self.load_daily_data()
 
     def _detect_device(self):
-        """Detect the best available device for inference"""
-        try:
-            import torch
-            
-            if torch.cuda.is_available():
-                device = 'cuda'
-                device_name = torch.cuda.get_device_name(0)
-                logger.info(f"Using CUDA GPU: {device_name}")
-            elif hasattr(torch.backends, 'mps') and torch.backends.mps.is_available():
-                device = 'mps'  # Apple Silicon GPU
-                logger.info("Using Apple Silicon GPU (MPS)")
-            else:
-                device = 'cpu'
-                logger.info("Using CPU for inference")
-                
-            return device
-            
-        except ImportError:
-            logger.warning("PyTorch not available, defaulting to CPU")
-            return 'cpu'
-        except Exception as e:
-            logger.error(f"Error detecting device: {e}, defaulting to CPU")
-            return 'cpu'
+        """Default to CPU and allow CUDA only when requested and available."""
+        if os.getenv("REPLAY_DEVICE") == "cuda" and TORCH_AVAILABLE and torch.cuda.is_available():
+            return "cuda"
+        return "cpu"
 
-        
     def set_callbacks(self, on_new_detection: Optional[Callable] = None, 
                      on_status_update: Optional[Callable] = None):
         """Set callback functions for WebSocket broadcasting"""
@@ -136,6 +118,8 @@ class DroneTracker:
             boxes = result.boxes
             if boxes is not None:
                 for box in boxes:
+                    if result.names[int(box.cls[0])].strip().casefold() not in {"drone", "uav", "quadcopter"}:
+                        continue
                     confidence = float(box.conf[0])
                     logger.debug(f"Detected box with confidence: {confidence}")
                     

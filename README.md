@@ -1,5 +1,9 @@
+<!-- Modified for the replay demo. See CREDITS.md. -->
 # 🚁 Drone Tracking Web Application
-A full-stack real-time drone detection system capable of tracking multiple drone targets with 99% accuracy, utilizing YOLO, DeepSORT, React.js, and a FastAPI backend.
+Extended from https://github.com/DivyaJain-DataAnalyst/drone_live_detection_and_tracking
+
+This fork is being adapted for a passive, offline video replay demo. Detector accuracy is not measured.
+
 
 ## Features
 • **Real-time Video Feed**: Live camera stream with drone detection overlay

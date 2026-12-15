@@ -1,3 +1,4 @@
+# Modified for the replay demo: configurable checkpoint and shared database.
 from fastapi import FastAPI, HTTPException, Depends, WebSocket, WebSocketDisconnect
 from fastapi.responses import StreamingResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -5,8 +6,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlmodel import Session, select
 import time
 from contextlib import asynccontextmanager
-from sqlmodel import SQLModel, create_engine
-from database import get_session
+from sqlmodel import SQLModel
+from database import engine, get_session
 from models import (
     Detection, DetectionResponse, DetectionCreate, 
     CameraStatus, WebSocketMessage
@@ -25,8 +26,7 @@ import numpy as np
 # Setup logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
-DATABASE_URL = "sqlite:///./drone_tracking.db"
-engine = create_engine(DATABASE_URL, echo=True)
+BACKEND_DIR = Path(__file__).resolve().parent
 
 # This function will run during startup and shutdown
 @asynccontextmanager
@@ -37,11 +37,11 @@ async def lifespan(app: FastAPI):
     # --- Startup ---
     # Create database tables
     SQLModel.metadata.create_all(engine)
-    logger.info("✅ Database tables created successfully.")
+    logger.info("Database tables created successfully.")
 
 
     global tracker, manager
-    logger.info("🚀 Application starting up...")
+    logger.info("Application starting up...")
     
     # Initialize WebSocket Manager
     manager = ConnectionManager()
@@ -63,16 +63,16 @@ async def lifespan(app: FastAPI):
                 await manager.broadcast(json.dumps(data))
                 
             tracker.set_callbacks(on_new_detection, on_status_update)
-            logger.info("✅ DroneTracker initialized successfully.")
+            logger.info("DroneTracker initialized successfully.")
             
     except Exception as e:
-        logger.error(f"💥 Failed to initialize DroneTracker: {e}", exc_info=True)
+        logger.error(f"Failed to initialize DroneTracker: {e}", exc_info=True)
         tracker = None
 
     yield  # The application runs here
 
     # --- Shutdown ---
-    logger.info("🛑 Application shutting down...")
+    logger.info("Application shutting down...")
     if tracker and tracker.is_camera_running():
         tracker.stop()
         logger.info("Tracker stopped on shutdown.")
@@ -95,10 +95,10 @@ app.add_middleware(
 )
 
 # Mount static files
-app.mount("/static", StaticFiles(directory="static"), name="static")
+app.mount("/static", StaticFiles(directory=BACKEND_DIR / "static"), name="static")
 
-# Global tracker instance - Replace with your model path
-MODEL_PATH = 'bestl.pt'
+# Global tracker instance
+MODEL_PATH = os.getenv("MODEL_PATH") or str(BACKEND_DIR.parent / ".run" / "weights" / "yolov8n.pt")
 tracker: Optional[DroneTracker] = None
 
 # WebSocket connection manager
