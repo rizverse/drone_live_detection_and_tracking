@@ -55,7 +55,7 @@ def main():
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
-    env = dict(os.environ, PYTHONUTF8="1",
+    env = dict(os.environ, PYTHONUTF8="1", PYTHONPATH=str(ROOT),
                YOLO_CONFIG_DIR=str(logs / "ultralytics"))
     if args.replay:
         env["REPLAY_VIDEO"] = str(args.replay.resolve(strict=True))

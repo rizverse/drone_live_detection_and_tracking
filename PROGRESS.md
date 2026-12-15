@@ -39,3 +39,14 @@ Acceptance checks: scripts/compare_trackers.py ran on both Wikimedia clips and a
 - Write geometry, movement, alert-level and configuration tests before the pure implementation. Choose the demo polygon from the separate field replay trajectory.
 
 Acceptance: .venv\Scripts\python -m pytest tests/test_alerts.py -q initially failed because the implementation did not exist. After implementation, all 24 geometry and rule cases passed. The demo polygon uses the field replay trajectory and was selected without using test predictions.
+
+## Phase 5 — Incident service and WebSocket integration
+- Put severity on detection-associated track updates. Persist maximum severity, first track observation and first breach per replay, track and zone.
+- Validate zones and incident queries. Exercise HTTP and WebSocket on the real field replay and require a saved HIGH entry before passing Gate A.
+
+Acceptance: .venv\Scripts\python -m pytest tests -q --basetemp=.run/pytest-phase5-final returned 31 passed in 11.78 seconds. The API replay emitted a HIGH WebSocket update and exposed the same incident in list, detail and export. SQLite recorded track 4 entering the west enclosure at replay second 1.5 after an initial detection at 1.0333 seconds. A separate smoke run processed all 300 frames and retrieved five saved detections.
+
+## Gate A
+- Held-out detector report, curve and error artifacts checked by scripts/check_model.py --report.
+- Replay smoke and real WebSocket-to-SQLite breach test passed. The full current suite passed.
+- This commit is the Gate A delivery. Push enhancements and gate-a together before the frontend phase.

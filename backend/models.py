@@ -49,6 +49,7 @@ class CameraStatus(SQLModel):
     total_detections_today: int
     replay_state: str = "idle"
     frames_processed: int = 0
+    replay_id: str | None = None
 
 
 class WebSocketMessage(SQLModel):

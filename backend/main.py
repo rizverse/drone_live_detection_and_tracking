@@ -1,11 +1,11 @@
 # Modified for the replay demo: configurable checkpoint and shared database.
-from fastapi import FastAPI, HTTPException, Depends, WebSocket, WebSocketDisconnect
-from fastapi.responses import StreamingResponse, FileResponse
+from fastapi import FastAPI, HTTPException, Depends, WebSocket, WebSocketDisconnect, Query, Path as RoutePath
+from fastapi.responses import StreamingResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from sqlmodel import Session, select
 import time
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from sqlmodel import SQLModel
 from database import engine, get_session
 from models import (
@@ -13,6 +13,7 @@ from models import (
     CameraStatus, WebSocketMessage
 )
 from tracker import DroneTracker
+from incidents import Incident, ZoneConfig
 import cv2
 import json
 import asyncio
@@ -28,59 +29,47 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 BACKEND_DIR = Path(__file__).resolve().parent
 
-# This function will run during startup and shutdown
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """
-    Handles application startup and shutdown events.
-    """
-    # --- Startup ---
-    # Create database tables
-    SQLModel.metadata.create_all(engine)
-    logger.info("Database tables created successfully.")
-
-
     global tracker, manager
-    logger.info("Application starting up...")
-    
-    # Initialize WebSocket Manager
+    SQLModel.metadata.create_all(engine)
+    app.state.zones = ZoneConfig.load(PROJECT_DIR / "config" / "zones.json")
     manager = ConnectionManager()
-    logger.info("WebSocket Manager initialized.")
+    loop = asyncio.get_running_loop()
+    events = asyncio.Queue()
 
-    # Initialize Drone Tracker
+    def publish(event):
+        loop.call_soon_threadsafe(events.put_nowait, event)
+
+    async def dispatch():
+        while True:
+            await manager.broadcast(await events.get())
+
+    task = asyncio.create_task(dispatch())
     try:
-        if not os.path.exists(MODEL_PATH):
-            logger.error(f"FATAL: Model file not found at '{MODEL_PATH}'. Tracker cannot be initialized.")
-            tracker = None
-        else:
+        try:
+            if not Path(MODEL_PATH).is_file():
+                raise FileNotFoundError(MODEL_PATH)
             tracker = DroneTracker(
                 MODEL_PATH, confidence_threshold=MODEL_PROFILE.get("confidence", 0.5),
                 video_path=os.getenv("REPLAY_VIDEO"), image_size=MODEL_PROFILE.get("imgsz", 640),
                 nms_iou=MODEL_PROFILE.get("nms", 0.7),
                 tracker_name=os.getenv("REPLAY_TRACKER", DEFAULT_TRACKER),
+                zones=app.state.zones, publish=publish,
             )
-            
-            # Define and set callbacks for WebSocket broadcasting
-            async def on_new_detection(data):
-                await manager.broadcast(json.dumps(data))
-                
-            async def on_status_update(data):
-                await manager.broadcast(json.dumps(data))
-                
-            tracker.set_callbacks(on_new_detection, on_status_update)
-            logger.info("DroneTracker initialized successfully.")
-            
-    except Exception as e:
-        logger.error(f"Failed to initialize DroneTracker: {e}", exc_info=True)
-        tracker = None
+            logger.info("Replay detector and tracker initialized")
+        except Exception:
+            logger.exception("Replay detector could not initialize")
+            tracker = None
+        yield
+    finally:
+        if tracker and tracker.is_camera_running():
+            await asyncio.to_thread(tracker.stop)
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+        engine.dispose()
 
-    yield  # The application runs here
-
-    # --- Shutdown ---
-    logger.info("Application shutting down...")
-    if tracker and tracker.is_camera_running():
-        tracker.stop()
-        logger.info("Tracker stopped on shutdown.")
 
 # Initialize FastAPI app
 app = FastAPI(
@@ -117,8 +106,9 @@ class ConnectionManager:
     def __init__(self):
         self.active_connections: List[WebSocket] = []
 
-    async def connect(self, websocket: WebSocket):
+    async def connect(self, websocket: WebSocket, initial: dict):
         await websocket.accept()
+        await websocket.send_json(initial)
         self.active_connections.append(websocket)
         logger.info(f"WebSocket connected. Total connections: {len(self.active_connections)}")
 
@@ -127,57 +117,17 @@ class ConnectionManager:
             self.active_connections.remove(websocket)
         logger.info(f"WebSocket disconnected. Total connections: {len(self.active_connections)}")
 
-    async def broadcast(self, message: str):
-        """Broadcast message to all connected clients"""
-        if not self.active_connections:
-            return
-            
-        disconnected = []
-        for connection in self.active_connections:
+    async def broadcast(self, event: dict):
+        for connection in tuple(self.active_connections):
             try:
-                await connection.send_text(message)
-            except Exception as e:
-                logger.error(f"Error sending message to client: {e}")
-                disconnected.append(connection)
-                
-        # Remove disconnected clients
-        for connection in disconnected:
-            self.disconnect(connection)
+                async with asyncio.timeout(1):
+                    await connection.send_json(event)
+            except (TimeoutError, WebSocketDisconnect, OSError, RuntimeError):
+                logger.info("Dropped an unavailable WebSocket client")
+                self.disconnect(connection)
+
 
 manager = ConnectionManager()
-
-# Initialize tracker with callbacks
-# def initialize_tracker():
-#     global tracker
-#     try:
-#         if not os.path.exists(MODEL_PATH):
-#             logger.error(f"Model file not found: {MODEL_PATH}")
-#             return None
-            
-#         tracker = DroneTracker(MODEL_PATH, confidence_threshold=0.5)
-        
-#         # Set WebSocket callbacks
-#         async def on_new_detection(data):
-#             await manager.broadcast(json.dumps(data))
-            
-#         async def on_status_update(data):
-#             await manager.broadcast(json.dumps(data))
-            
-#         tracker.set_callbacks(on_new_detection, on_status_update)
-#         logger.info("Tracker initialized successfully")
-#         return tracker
-        
-#     except Exception as e:
-#         logger.error(f"Failed to initialize tracker: {e}")
-#         return None
-
-# # Initialize on startup
-# @app.on_event("startup")
-# async def startup_event():
-#     initialize_tracker()
-
-
-
 
 
 def generate_frames():
@@ -309,7 +259,8 @@ async def camera_status() -> CameraStatus:
         message="Replay status retrieved",
         total_detections_today=tracker.get_today_detection_count(),
         replay_state=tracker.replay_state,
-        frames_processed=tracker.frames_processed
+        frames_processed=tracker.frames_processed,
+        replay_id=tracker.replay_id
     )
 
 @app.get("/detections/today", response_model=List[DetectionResponse])
@@ -360,34 +311,49 @@ async def delete_detection(detection_id: int, session: Session = Depends(get_ses
     session.commit()
     return {"message": "Detection deleted successfully"}
 
+@app.get("/zones", response_model=ZoneConfig)
+def get_zones():
+    return app.state.zones
+
+
+@app.get("/incidents", response_model=List[Incident])
+def list_incidents(limit: int = Query(100, ge=1, le=200), offset: int = Query(0, ge=0),
+                   session: Session = Depends(get_session)):
+    query = select(Incident).order_by(Incident.id.desc()).offset(offset).limit(limit)
+    return session.exec(query).all()
+
+
+@app.get("/incidents/export")
+def export_incidents(session: Session = Depends(get_session)):
+    incidents = session.exec(select(Incident).order_by(Incident.id.desc())).all()
+    return JSONResponse([incident.model_dump(mode="json") for incident in incidents],
+                        headers={"Content-Disposition": 'attachment; filename="incidents.json"'})
+
+
+@app.get("/incidents/{incident_id}", response_model=Incident)
+def get_incident(incident_id: int = RoutePath(ge=1), session: Session = Depends(get_session)):
+    incident = session.get(Incident, incident_id)
+    if incident is None:
+        raise HTTPException(status_code=404, detail="Incident not found")
+    return incident
+
+
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
-    """WebSocket endpoint for real-time updates"""
-    await manager.connect(websocket)
+    initial = tracker.status_event() if tracker else {
+        "event": "status_update", "is_running": False, "replay_state": "error",
+        "total_detections_today": 0,
+    }
     try:
-        # Send initial status
-        global tracker
-        if tracker:
-            status_message = {
-                "event": "status_update",
-                "is_running": tracker.is_camera_running(),
-                "total_detections_today": tracker.get_today_detection_count(),
-                "timestamp": datetime.now().isoformat()
-            }
-            await websocket.send_text(json.dumps(status_message))
-        
+        await manager.connect(websocket, initial)
         while True:
-            # Keep connection alive and handle incoming messages
-            data = await websocket.receive_text()
-            # Echo back or handle specific commands if needed
-            if data == "ping":
-                await websocket.send_text(json.dumps({"event": "pong", "timestamp": datetime.now().isoformat()}))
-                
+            if await websocket.receive_text() == "ping":
+                await websocket.send_json({"event": "pong", "timestamp": datetime.now().isoformat()})
     except WebSocketDisconnect:
+        logger.info("Client closed WebSocket")
+    finally:
         manager.disconnect(websocket)
-    except Exception as e:
-        logger.error(f"WebSocket error: {e}")
-        manager.disconnect(websocket)
+
 
 # Serve static files for development
 @app.get("/health")
