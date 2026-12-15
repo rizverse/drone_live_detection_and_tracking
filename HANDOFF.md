@@ -2,8 +2,7 @@
 
 ## Run
 
-Install Python 3.12 and Node.js with npm. From the repository root, run `.
-un_demo.ps1` in Windows PowerShell or `./run_demo.sh` on Linux x86-64. Open [the local dashboard](http://127.0.0.1:8000/demo), select **Start replay**, then select the HIGH alert to see the recorded breach position. **Incidents** lists the stored rows and exports JSON. Ctrl+C stops the service.
+Install Python 3.12 and Node.js with npm. From the repository root, run `.\run_demo.ps1` in Windows PowerShell or `./run_demo.sh` on Linux x86-64. Open [the local dashboard](http://127.0.0.1:8000/demo), select **Start replay**, then select the HIGH alert to see the recorded breach position. **Incidents** lists the stored rows and exports JSON. Ctrl+C stops the service.
 
 The default clip is `samples/drone-field-demo.mp4`. Set `REPLAY_VIDEO` to use another local file. Change the polygon and approach distance in [config/zones.json](config/zones.json). The launch scripts store incidents in `.run/vesper.db` by default. See [.env.example](.env.example) for overrides, including the tracker and local port.
 
