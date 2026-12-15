@@ -33,3 +33,9 @@ Acceptance commands: scripts/check_model.py --report verified the source split, 
 - Count the primary fresh track, its gaps and identity changes as proxies. Report tracker-only and stage-combined throughput, then choose a configurable default from the observations.
 
 Acceptance checks: scripts/compare_trackers.py ran on both Wikimedia clips and again with --append samples/drone-field-demo.mp4. Results are in results/tracker_metrics.json. Hover yielded zero confirmed tracks with all trackers. ByteTrack and BoT-SORT covered 68 of 1,619 wind-clip frames. ByteTrack covered 247 of 300 field frames at 43.78 combined FPS, with 11 gaps followed by resumed segments. DeepSORT covered 235 at 19.38 combined FPS, with three such gaps. ByteTrack is the default for coverage and CPU performance. The field clip is a re-encoded excerpt of a training-source video and is excluded from held-out model claims. The smoke test with --expect-detections returned 300 inferred frames, five SQLite detections and ByteTrack in health. This check also exposed an upstream naive-datetime persistence error under the installed SQLModel. Database timestamp fields now explicitly preserve the original SQLite storage behavior, and smoke runs use isolated diagnostic DB files under .run.
+
+## Phase 4 — Polygon alert engine
+- Use a 640 by 512 replay plane. Boundary contact counts as entry. Use recent source-time positions to decide whether an outside track is heading into a nearby zone.
+- Write geometry, movement, alert-level and configuration tests before the pure implementation. Choose the demo polygon from the separate field replay trajectory.
+
+Acceptance: .venv\Scripts\python -m pytest tests/test_alerts.py -q initially failed because the implementation did not exist. After implementation, all 24 geometry and rule cases passed. The demo polygon uses the field replay trajectory and was selected without using test predictions.

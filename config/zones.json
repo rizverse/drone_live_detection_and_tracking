@@ -1,0 +1,12 @@
+{
+  "width": 640,
+  "height": 512,
+  "approach_distance_px": 65,
+  "zones": [
+    {
+      "id": "west-enclosure",
+      "name": "West enclosure",
+      "polygon": [[215, 118], [284, 118], [275, 185], [215, 185]]
+    }
+  ]
+}
