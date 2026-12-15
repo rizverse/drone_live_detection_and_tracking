@@ -1,3 +1,4 @@
+# Modified for the replay demo: expose replay status and progress.
 from sqlmodel import SQLModel, Field
 from datetime import datetime, date
 from typing import Optional
@@ -45,6 +46,8 @@ class CameraStatus(SQLModel):
     is_running: bool
     message: str
     total_detections_today: int
+    replay_state: str = "idle"
+    frames_processed: int = 0
 
 
 class WebSocketMessage(SQLModel):

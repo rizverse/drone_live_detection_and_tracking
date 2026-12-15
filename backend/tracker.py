@@ -5,6 +5,8 @@ import datetime
 from ultralytics import YOLO
 from deep_sort_realtime.deepsort_tracker import DeepSort
 import threading
+from pathlib import Path
+from math import isfinite
 import json
 import os
 import queue
@@ -29,9 +31,12 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 class DroneTracker:
-    def __init__(self, model_path: str, confidence_threshold: float = 0.5):
+    def __init__(self, model_path: str, confidence_threshold: float = 0.5,
+                 video_path: str | None = None):
         # Initialize YOLO model
         self.device = self._detect_device()
+        if self.device == "cpu" and TORCH_AVAILABLE:
+            torch.set_num_threads(min(4, torch.get_num_threads()))
         self.model = YOLO(model_path)
         self.model.to(self.device)
         self.confidence_threshold = confidence_threshold
@@ -59,6 +64,10 @@ class DroneTracker:
         self.is_running = False
         self.thread = None
         self.cap = None
+        self.video_path = Path(video_path).expanduser() if video_path else None
+        self.replay_state = "idle"
+        self.frames_processed = 0
+        self.replay_fps = 0.0
         self.frame_queue = queue.Queue(maxsize=10)
         self.latest_frame = None
         self.frame_lock = threading.Lock()
@@ -140,7 +149,6 @@ class DroneTracker:
     def save_detection_to_db(self, daily_id: int, center_x: int, center_y: int, 
                            start_time: datetime.datetime, confidence: float = None):
         """Save detection to database"""
-        print(daily_id,center_x,center_y,start_time,start_time.date(),confidence)
         try:
             if confidence is None:
                 confidence = 0.5 
@@ -227,7 +235,7 @@ class DroneTracker:
     def show_first_detection_alert(self):
         """Show alert for first detection of the day"""
         if not self.first_detection_alert_shown:
-            logger.info("🚨 ALERT: First drone detected today! 🚨")
+            logger.info("First drone detected today")
             self.first_detection_alert_shown = True
             
     def draw_tracking_info(self, frame, tracks):
@@ -284,69 +292,34 @@ class DroneTracker:
             del self.tracked_objects[track_id]
             
     def capture_frames(self):
-        """Main camera capture loop running in separate thread"""
-        self.cap = cv2.VideoCapture(2)
-        self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1920)
-        self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 1080)
-        
-        if not self.cap.isOpened():
-            logger.error("Failed to open camera")
-            self.is_running = False
-            return
-            
-        logger.info("Camera started successfully")
-        
-        while self.is_running:
-            try:
-                # Check if date has changed
-                if datetime.date.today() != self.current_date:
-                    self.current_date = datetime.date.today()
-                    self.daily_id_counter = 0
-                    self.tracked_objects = {}
-                    self.first_detection_alert_shown = False
-                    logger.info(f"New day started: {self.current_date}")
-                    
+        """Process each decoded frame exactly once on the replay worker."""
+        try:
+            while self.is_running:
                 ret, frame = self.cap.read()
                 if not ret:
-                    logger.error("Failed to grab frame from webcam")
+                    self.replay_state = "finished" if self.frames_processed else "error"
                     break
-                    
-                # Run YOLO detection
-                results = self.model(frame, verbose=False,device=self.device)
-                
-                # Process detections for DeepSORT
+
+                results = self.model(frame, verbose=False, device=self.device)
                 detections = self.process_detections(results, frame)
-                
-                # Update tracker with detections
                 tracks = self.tracker.update_tracks(detections, frame=frame)
-                
-                # Draw tracking information
                 if tracks:
                     self.draw_tracking_info(frame, tracks)
-                    
-                # Cleanup inactive tracks
                 self.cleanup_inactive_tracks()
-                
-                # Add status information to frame
-                status_text = f"Date: {self.current_date} | Drones detected today: {self.daily_id_counter}"
-                cv2.putText(frame, status_text, (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 255), 2)
-                
-                # Store latest frame for streaming
+
                 with self.frame_lock:
                     self.latest_frame = frame.copy()
-                    
-                # Small delay to prevent overwhelming the system
-                time.sleep(0.011)  # ~30 FPS
-                
-            except Exception as e:
-                logger.error(f"Error in capture loop: {e}")
-                break
-                
-        # Cleanup
-        if self.cap:
+                    self.frames_processed += 1
+        except Exception:
+            self.replay_state = "error"
+            logger.exception("Replay pipeline failed")
+        finally:
             self.cap.release()
-        logger.info("Camera capture stopped")
-        
+            self.cap = None
+            if self.replay_state == "running":
+                self.replay_state = "stopped"
+            self.is_running = False
+
     def get_latest_frame(self):
         """Get the latest frame for streaming"""
         with self.frame_lock:
@@ -356,10 +329,27 @@ class DroneTracker:
             
     def start(self):
         """Start the camera capture in a separate thread"""
-        if self.is_running:
-            logger.warning("Camera is already running")
+        if self.thread is not None and self.thread.is_alive():
             return False
-            
+        if self.video_path is None or not self.video_path.is_file():
+            logger.error("Set REPLAY_VIDEO to a readable local video file")
+            self.replay_state = "error"
+            return False
+        capture = cv2.VideoCapture(str(self.video_path))
+        fps = capture.get(cv2.CAP_PROP_FPS)
+        if not capture.isOpened() or not isfinite(fps) or fps <= 0:
+            capture.release()
+            self.replay_state = "error"
+            logger.error("Replay requires a decodable video with finite positive FPS")
+            return False
+
+        self.cap = capture
+        self.latest_frame = None
+        self.frames_processed = 0
+        self.replay_fps = fps
+        self.tracked_objects.clear()
+        self.tracker.delete_all_tracks()
+        self.replay_state = "running"
         self.is_running = True
         self.thread = threading.Thread(target=self.capture_frames)
         self.thread.daemon = True
@@ -381,7 +371,7 @@ class DroneTracker:
     def stop(self):
         """Stop the camera capture"""
         if not self.is_running:
-            logger.warning("Camera is not running")
+            logger.warning("Replay is not running")
             return False
             
         self.is_running = False

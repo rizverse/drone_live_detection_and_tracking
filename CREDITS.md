@@ -8,3 +8,5 @@
 ## Changes
 
 Phase 0 made the model path and device configurable, applied a CPU-safe DeepSORT configuration, used a single database engine, filtered detections by class, and added a backend smoke test. Modified upstream source carries change notices.
+
+Replay samples and source licenses are listed in [samples/README.md](samples/README.md). Phase 1 replaced hardware capture with a configured local video decoder and exposed replay state in the existing status response.

@@ -53,7 +53,7 @@ async def lifespan(app: FastAPI):
             logger.error(f"FATAL: Model file not found at '{MODEL_PATH}'. Tracker cannot be initialized.")
             tracker = None
         else:
-            tracker = DroneTracker(MODEL_PATH, confidence_threshold=0.5)
+            tracker = DroneTracker(MODEL_PATH, confidence_threshold=0.5, video_path=os.getenv("REPLAY_VIDEO"))
             
             # Define and set callbacks for WebSocket broadcasting
             async def on_new_detection(data):
@@ -173,40 +173,17 @@ def generate_frames():
     """Generate video frames for streaming"""
     try:
         while True:
-            if tracker.is_camera_running():
-                frame = tracker.get_latest_frame()
-                if frame is not None:
-                    # Encode frame to JPEG
-                    ret, buffer = cv2.imencode('.jpg', frame)
-                    if ret:
-                        frame_bytes = buffer.tobytes()
-                        yield (b'--frame\r\n'
-                               b'Content-Type: image/jpeg\r\n\r\n' + frame_bytes + b'\r\n')
-                    else:
-                        logger.error("Failed to encode frame to JPEG")
-                else:
-                    # Create error frame using numpy (not cv2)
-                    error_frame = np.zeros((480, 640, 3), dtype=np.uint8)
-                    cv2.putText(error_frame, "No camera feed", (200, 240), 
-                               cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 0, 255), 2)
-                    
-                    ret, buffer = cv2.imencode('.jpg', error_frame)
-                    if ret:
-                        frame_bytes = buffer.tobytes()
-                        yield (b'--frame\r\n'
-                               b'Content-Type: image/jpeg\r\n\r\n' + frame_bytes + b'\r\n')
+            frame = tracker.get_latest_frame() if tracker else None
+            if frame is None:
+                frame = np.zeros((480, 640, 3), dtype=np.uint8)
+                cv2.putText(frame, "Awaiting video replay", (120, 240),
+                            cv2.FONT_HERSHEY_SIMPLEX, 1, (200, 200, 200), 2)
+            ret, buffer = cv2.imencode(".jpg", frame)
+            if ret:
+                yield (b"--frame\r\nContent-Type: image/jpeg\r\n\r\n"
+                       + buffer.tobytes() + b"\r\n")
             else:
-                # Camera not running - create status frame
-                status_frame = np.zeros((480, 640, 3), dtype=np.uint8)
-                cv2.putText(status_frame, "Camera Stopped", (180, 240), 
-                           cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 255, 255), 2)
-                
-                ret, buffer = cv2.imencode('.jpg', status_frame)
-                if ret:
-                    frame_bytes = buffer.tobytes()
-                    yield (b'--frame\r\n'
-                           b'Content-Type: image/jpeg\r\n\r\n' + frame_bytes + b'\r\n')
-            
+                logger.error("Failed to encode replay frame")
             time.sleep(0.033)  # ~30 FPS
             
     except Exception as e:
@@ -277,11 +254,11 @@ async def camera_control(action: str) -> CameraStatus:
         if success:
             return CameraStatus(
                 is_running=True,
-                message="Camera started successfully",
+                message="Replay started successfully",
                 total_detections_today=tracker.get_today_detection_count()
             )
         else:
-            raise HTTPException(status_code=500, detail="Failed to start camera")
+            raise HTTPException(status_code=503, detail="Replay unavailable. Check REPLAY_VIDEO and server logs.")
             
     elif action.lower() == "stop":
         if not tracker.is_camera_running():
@@ -295,7 +272,7 @@ async def camera_control(action: str) -> CameraStatus:
         if success:
             return CameraStatus(
                 is_running=False,
-                message="Camera stopped successfully",
+                message="Replay stopped successfully",
                 total_detections_today=tracker.get_today_detection_count()
             )
         else:
@@ -318,8 +295,10 @@ async def camera_status() -> CameraStatus:
     
     return CameraStatus(
         is_running=tracker.is_camera_running(),
-        message="Camera status retrieved",
-        total_detections_today=tracker.get_today_detection_count()
+        message="Replay status retrieved",
+        total_detections_today=tracker.get_today_detection_count(),
+        replay_state=tracker.replay_state,
+        frames_processed=tracker.frames_processed
     )
 
 @app.get("/detections/today", response_model=List[DetectionResponse])
