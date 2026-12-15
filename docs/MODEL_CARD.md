@@ -25,3 +25,20 @@ The dataset records a designated target per clip. Incidental objects can be unan
 Several examples are counted as both a false positive and a miss because the detector recognized the approximate object location but the predicted box fell below IoU 0.50. Misses also occurred near low-contrast backgrounds and at very small angular sizes. One bird-positive frame contributed a drone false positive. These cases warrant keeping the replay review and human interpretation visible alongside alert state.
 
 The held-out accuracy report uses the original fine-tuned PyTorch checkpoint. The demo loads its ONNX export by default because the detections matched on the validation parity sample and ONNX had lower CPU latency. Parity was checked at the selected operating point with matching classes, IoU above 0.95 and confidence difference below 0.02. The sample is too small to assert equivalence for all inputs.
+
+## Reproduce the experiment
+
+Use the pinned Python environment. From the repository root, run the commands below. Paths are relative to the checkout. If a training directory already exists, replace the example weight path with the new run path printed by the trainer.
+
+```text
+python scripts/fetch_baseline.py
+python scripts/prepare_data.py
+python scripts/check_model.py
+python scripts/train_model.py
+python scripts/evaluate_model.py tune --checkpoint .run/training/yolov8n-416/weights/best.pt
+python scripts/compare_backends.py .run/training/yolov8n-416/weights/best.pt
+python scripts/evaluate_model.py test --checkpoint .run/training/yolov8n-416/weights/best.pt
+python scripts/check_model.py --report
+```
+
+The report command regenerates the evaluation artifacts. Keep the test split reserved until the model and settings are locked. The checked-in demo artifacts in models/ are already available to the launch scripts.

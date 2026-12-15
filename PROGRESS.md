@@ -64,3 +64,11 @@ Acceptance: .venv\Scripts\python scripts/benchmark.py ran 12 complete field repl
 - Verify real backend replay and incident export in Playwright. Capture 1366×768 and 1920×1080 screenshots and check the layout at 1024 pixels wide.
 
 Acceptance: npm run build succeeded. Playwright started the built app with the real backend, selected the recorded HIGH event, checked the incident table and JSON download, and observed no external HTTP requests. The 1024px check had no horizontal overflow. Reviewed docs/img/replay-1366.png and docs/img/replay-1920.png after one refinement to fit the timeline and reveal the selected breach position. The lowest tested text token contrast was 5.91:1 on the selected-row background. The full backend suite still passed all 31 tests. Font license files match the installed Fontsource packages.
+
+## Phase 8 — Reproducible launch, CI and documentation
+- Pin the installed Python dependency set, launch through the local FastAPI dashboard and retain the frontend npm lockfile.
+- Verify the launch scripts by starting a real local service. Generate README metrics from the checked-in JSON and write application material tied to the same observations.
+
+Resumed on a93b722 with Phase 8 changes uncommitted. Queried origin and verified gate-a still resolves to c22c474. In this session the saved-report checks, benchmark --check, README metrics --check, 31 unit/API tests, field smoke, frontend build and one Playwright test passed. Training, held-out inference and the full benchmark were not rerun.
+
+Both launchers served the built dashboard at /demo and persisted a HIGH incident during isolated HTTP replay checks. Git Bash on Windows delegates to the PowerShell launcher so npm can use its native command runner. The native Bash path will also be exercised on the hosted Linux runner. requirements.txt was generated from the installed pip freeze and pip check found no broken dependencies. The result-table generator check passed. Phase 8 includes the application draft and pinned CI workflow.

@@ -1,276 +1,102 @@
-<!-- Modified for the replay demo. See CREDITS.md. -->
-# 🚁 Drone Tracking Web Application
+<!-- Modified for the Vesper offline replay demo. See CREDITS.md. -->
+# Vesper
+
 Extended from https://github.com/DivyaJain-DataAnalyst/drone_live_detection_and_tracking
 
-This fork is being adapted for a passive, offline video replay demo. Detector accuracy is not measured.
+Vesper is a passive drone-monitoring simulation. It decodes a local public video, detects and tracks drones on a CPU, and shows alerts when a track approaches or enters a polygon on a replay plotting plane. The dashboard shows the recorded path, alert ledger and stored incidents. It uses a local video file as its only sensor input.
 
+[Replay screenshot](docs/img/replay-1366.png) · [Wide screenshot](docs/img/replay-1920.png) · [Model card](docs/MODEL_CARD.md)
 
-## Features
-• **Real-time Video Feed**: Live camera stream with drone detection overlay
-• **YOLO + DeepSORT Integration**: Advanced object detection and tracking
-• **Real-time Notifications**: WebSocket-based instant alerts for new detections
-• **Interactive Dashboard**: Modern React UI with Material-UI components
-• **Detection Database**: SQLite storage for all detection records
-• **Interactive Map**: Leaflet map showing drone detection locations
-• **Statistics Tracking**: Daily detection counts and analytics
+## Run the demo
 
-## System Requirements
-• Python 3.8+
-• Node.js 16+
-• Camera/Webcam
-• YOLO model file (`best.pt`)
+Install Python 3.12 and Node.js with npm. Open a terminal in the checkout.
 
-## ⚡ Important Notes
-• **CUDA GPU Setup:**
-  If you want to use CUDA GPU for acceleration, please run:
-  
+**Windows PowerShell**
+
+```powershell
+.\run_demo.ps1
+```
+
+**Linux (x86-64)**
+
 ```bash
-  # Activate your backend virtual environment first:
-  
-  # On Windows:
-  venv\Scripts\activate
-  
-  # On macOS/Linux:
-  source venv/bin/activate
-  
-  
-  # Then run:
-  pip uninstall -y torch torchvision torchaudio
-  pip3 install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu128
-  
-```
-  Or, get the appropriate version for your system from the official [PyTorch website](https://pytorch.org/).
-
-• **Changing Camera Feed Source:**
-  To change the camera/video feed source, edit **line 304** in `backend/tracker.py` and change the parameter in `cv2.VideoCapture(#source number)` accordingly.
-
-## Download Pre-trained Model & Dataset
-You can use the developer's custom-trained YOLOv8l model and the dataset:
-
-• **Custom YOLOv8l Model:**
-  [Download yolov8l_ep10](https://www.kaggle.com/models/nitishbiswas1/yolov8l_ep10)
-
-• **Training Dataset:**
-  [Drone Detection YOLO Dataset](https://www.kaggle.com/datasets/nitishbiswas1/drone-detection-yolo-dataset)
-
-## Quick Start
-
-### 1. Clone and Setup Backend
-```bash
-# Navigate to backend directory
-cd backend
-
-# Create virtual environment
-python -m venv venv
-
-# Activate virtual environment
-# On Windows:
-venv\Scripts\activate
-# On macOS/Linux:
-source venv/bin/activate
-
-# Install dependencies
-pip install -r requirements.txt
+./run_demo.sh
 ```
 
-### 2. Add Your YOLO Model
-Place your trained YOLO model file (best.pt) in the backend directory, or update the MODEL_PATH in main.py:
+Open [the local dashboard](http://127.0.0.1:8000/demo) and select **Start replay**. Select the HIGH entry in the alert queue to locate the breach, or open **Incidents** to export the stored rows. Stop the service with Ctrl+C. The first setup downloads the pinned packages. The running demo uses local video, weights, fonts and frontend assets.
 
-```python
-MODEL_PATH = "path/to/your/model.pt"
+The default field replay shows the alert workflow. Its source video contributed to training and was excluded from the held-out evaluation. To replay your own local file, set `REPLAY_VIDEO` using [.env.example](.env.example) as a shell-variable reference. Edit [config/zones.json](config/zones.json) to change the simulated zone. The default launch creates `.run/vesper.db` for local incident storage.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    A[Local replay video] --> B[OpenCV decoder]
+    B --> C[YOLOv8n via ONNX Runtime]
+    C --> D[ByteTrack]
+    D --> E[Polygon and motion rules]
+    E --> F[SQLite incident log]
+    E --> G[FastAPI WebSocket]
+    F --> H[FastAPI incident endpoints]
+    G --> I[React plotting interface]
+    H --> I
 ```
 
-### 3. Start Backend Server
-```bash
-# Start FastAPI server
-uvicorn main:app --reload --host 0.0.0.0 --port 8000
+Vesper adds sequence-disjoint model evaluation, fine-tuned CPU weights, selectable trackers, rule-based zone alerts, an incident API and an offline plan-view plotting interface. It reuses the upstream FastAPI, SQLite, OpenCV and React foundations. See the [architecture](docs/ARCHITECTURE.md) and [alert rules](docs/ALERT_RULES.md).
+
+## Results
+
+<!-- metrics:start -->
+Held-out visible-light evaluation used 204 frames across 34 source videos.
+
+| Detector and scope | Precision | Recall | AP50 | AP50–95 |
+| --- | ---: | ---: | ---: | ---: |
+| COCO YOLOv8n · all classes | 0.0% | 0.0% | 0.000 | 0.000 |
+| Fine-tuned YOLOv8n · all classes | 78.4% | 57.7% | 0.537 | 0.199 |
+| Fine-tuned YOLOv8n · drone class | 84.0% | 77.5% | 0.805 | 0.266 |
+
+On bird-positive, drone-negative test frames, the tuned detector predicted a drone in 1 of 39 frames (2.6%).
+
+On the 12th Gen Intel(R) Core(TM) i5-1240P laptop (15.7 GiB usable RAM), the worker processed 3,600 frames over 120 source seconds.
+
+| CPU measurement | Result |
+| --- | ---: |
+| Simulator throughput | 44.29 FPS |
+| Inference mean / p95 | 20.88 / 23.41 ms |
+| Detection to HIGH publication mean / p95 | 6.37 / 7.91 ms |
+| PyTorch / ONNX Runtime median latency, validation subset | 29.92 / 21.08 ms |
+<!-- metrics:end -->
+
+The generic baseline has no drone or helicopter class. The held-out accuracy scores use the fine-tuned PyTorch checkpoint. Its ONNX export is the demo default after a validation parity comparison. Benchmark latency ends at the backend publisher after SQLite persistence. It excludes WebSocket transport and rendering.
+
+[Detector results](results/model_metrics.json) · [Precision–recall plot](results/precision_recall.png) · [Tracker comparison](results/tracker_metrics.json) · [Simulator benchmark](results/benchmark.json)
+
+## Verification
+
+After setup, use the environment's Python to run the following commands.
+
+```text
+python -m pytest tests -q --basetemp=.run/pytest-local
+python scripts/smoke_test.py --replay samples/drone-field-demo.mp4 --expect-detections
+python scripts/render_readme_metrics.py --check
 ```
 
-The backend will be available at: [http://localhost:8000](http://localhost:8000)
+The model card and [data notes](data/README.md) describe the reproducible training and evaluation setup. Data files and training logs are generated locally and excluded from Git. The [benchmark script](scripts/benchmark.py) runs the shipped CPU replay worker repeatedly and writes the performance report.
 
-### 4. Setup Frontend
-```bash
-# Navigate to frontend directory
-cd ../frontend
+## Limitations
 
-# Install dependencies
-npm install
+- The held-out results represent a small visible-light subset from one corpus. Detection can fail on new viewpoints, large scale changes, tiny targets, clutter and aircraft look-alikes.
+- The public hover sample produced no confirmed tracks under the selected detector and tracker settings. The field replay demonstrates the workflow in a familiar visual domain.
+- Tracker numbers are continuity proxies from a few single-drone clips. The IDs can fragment across occlusion, detector gaps or changing confidence.
+- The chart represents video pixels. Pixel speed, heading and distance depend on perspective and camera motion. They do not encode geographic coordinates, range, altitude or real-world speed.
+- The throughput benchmark reuses the field clip in an unpaced backend replay. It does not measure browser FPS or live-camera latency.
 
-# Start development server
-npm run dev
-```
+## Roadmap
 
-The frontend will be available at: [http://localhost:3000](http://localhost:3000)
+- Package the local replay environment in Docker where available.
+- Evaluate additional recorded sensor modalities in offline experiments with separately measured accuracy.
+- Study camera calibration and compare the simulated pixel plane against reference measurements from recorded scenes.
 
-## Usage
+## Credits
 
-1. **Start the Application**: Open [http://localhost:3000](http://localhost:3000) in your browser
-2. **Start Camera**: Click the "Start Camera" button to begin detection
-3. **View Live Feed**: Watch the real-time video with detection overlays
-4. **Monitor Detections**: See new drone alerts and view detection statistics
-5. **Check Map**: View detection locations on the interactive map
-6. **Review Data**: Browse today's detections in the data table
-
-## API Endpoints
-
-### Camera Control
-• POST /camera/start - Start camera tracking
-• POST /camera/stop - Stop camera tracking
-• GET /camera/status - Get camera status
-
-### Detections
-• GET /detections/today - Get today's detections
-• GET /detections/ - Get all detections (with pagination)
-• GET /detections/date/{date} - Get detections for specific date
-• DELETE /detections/{id} - Delete detection
-
-### Real-time
-• GET /video - Video stream endpoint
-• WebSocket /ws - Real-time updates
-
-### System
-• GET /health - Health check
-• GET / - API documentation
-
-## Project Structure
-```
-drone-tracking/
-├── backend/
-│   ├── main.py              # FastAPI application
-│   ├── tracker.py           # DroneTracker class
-│   ├── models.py            # Database models
-│   ├── database.py          # Database configuration
-│   ├── requirements.txt     # Python dependencies
-│   └── static/
-│       └── index.html       # Backend test page
-└── frontend/
-    ├── src/
-    │   ├── components/      # React components
-    │   ├── hooks/          # Custom hooks
-    │   ├── services/       # API services
-    │   ├── utils/          # Utilities
-    │   ├── App.jsx         # Main app component
-    │   └── main.jsx        # React entry point
-    ├── package.json        # Node dependencies
-    └── vite.config.js      # Vite configuration
-```
-
-## Configuration
-
-### Backend Configuration
-Edit backend/main.py to configure:
-• Model path: MODEL_PATH = "your-model.pt"
-• Confidence threshold: confidence_threshold=0.5
-• Database URL: Set DATABASE_URL environment variable
-
-### Frontend Configuration
-Edit frontend/src/utils/constants.js to configure:
-• API base URL
-• WebSocket URL
-• Map settings
-• Notification settings
-
-## Troubleshooting
-
-### Common Issues
-
-**Camera not working:**
-• Check camera permissions
-• Verify camera is not in use by another application
-• Try different camera index in tracker.py
-
-**Model not found:**
-• Ensure best.pt file exists in backend directory
-• Check file permissions
-• Verify model format is compatible
-
-**Connection issues:**
-• Check if backend is running on port 8000
-• Verify frontend proxy configuration in vite.config.js
-• Check firewall settings
-
-**WebSocket connection failed:**
-• Ensure both frontend and backend are running
-• Check browser console for connection errors
-• Verify WebSocket URL in constants
-
-### Performance Tips
-
-1. Reduce video resolution in tracker.py for better performance
-2. Adjust confidence threshold to reduce false positives
-3. Limit frame rate for lower CPU usage
-4. Use GPU acceleration if available with CUDA
-
-## Development
-
-### Adding New Features
-1. Backend: Add new endpoints in main.py
-2. Frontend: Create new components in src/components/
-3. Database: Update models in models.py
-4. Real-time: Extend WebSocket handlers
-
-### Testing
-```bash
-# Backend tests
-cd backend
-python -m pytest
-
-# Frontend tests  
-cd frontend
-npm test
-```
-
-### Building for Production
-```bash
-# Build frontend
-cd frontend
-npm run build
-
-# Deploy backend
-cd backend
-pip install gunicorn
-gunicorn main:app --workers 4 --worker-class uvicorn.workers.UvicornWorker
-```
-
-## License
-This project is licensed under the **Apache License 2.0**.
-
-See the [LICENSE.md](LICENSE.md) file for the complete license text.
-
-### Key Points of Apache License 2.0:
-- **Free to use**: You can use this software for any purpose
-- **Modify and distribute**: You can modify the code and distribute your changes
-- **Patent protection**: Contributors provide an express grant of patent rights
-- **Trademark protection**: The license does not grant trademark rights
-- **Liability disclaimer**: The software is provided "AS IS" without warranty
-- **Attribution required**: You must include the original copyright notice and license
-
-### Commercial Use
-This project may be used for commercial purposes under the terms of the Apache License 2.0. However, please ensure you comply with all license requirements including proper attribution.
-
-## Contributing
-
-📋 **[GSSoC 2025 Project Board](https://github.com/users/Nitish-Biswas/projects/1/views/1)** - Check our roadmap and ongoing tasks!
-
-### How to Contribute
-1. Fork the repository
-2. Create feature branch
-3. Commit changes
-4. Push to branch
-5. Create Pull Request
-
-### New Contributors Welcome!
-We're participating in **GirlScript Summer of Code (GSSoC) 2025**! Visit our [project board](https://github.com/users/Nitish-Biswas/projects/1/views/1) to see available tasks and contribute to this exciting drone detection project.
-
-## Support
-For issues and questions:
-• Check the troubleshooting section
-• Create an issue on GitHub
-
-You can also contact the developer:
-• **Name**: Nitish Biswas
-• **Email**: nitishbiswas066@gmail.com
-• **Linkedin**: [nitish-biswas1](https://www.linkedin.com/in/nitish-biswas1/)
-
----
-**Note**: Make sure to replace `best.pt` with your actual YOLO model file trained for drone detection.
+See [CREDITS.md](CREDITS.md) for source, dataset, model, tracker and font attribution. The integrated project and fine-tuned weights use the [AGPL-3.0 terms](licenses/AGPL-3.0.txt). The upstream notices and [Apache-2.0 license](LICENSE.md) are preserved.
