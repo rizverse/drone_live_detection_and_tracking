@@ -1,4 +1,5 @@
 # Modified for the replay demo: expose replay status and progress.
+from sqlalchemy import DateTime
 from sqlmodel import SQLModel, Field
 from datetime import datetime, date
 from typing import Optional
@@ -10,8 +11,8 @@ class Detection(SQLModel, table=True):
     daily_id: int = Field(index=True)
     center_x: int
     center_y: int
-    start_time: datetime
-    end_time: Optional[datetime] = None
+    start_time: datetime = Field(sa_type=DateTime)
+    end_time: Optional[datetime] = Field(default=None, sa_type=DateTime)
     duration_seconds: Optional[int] = None
     detection_date: date = Field(index=True)  # ✅ Renamed from 'date' to 'detection_date'
     confidence: Optional[float] = None

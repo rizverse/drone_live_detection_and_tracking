@@ -16,3 +16,5 @@ Replay samples and source licenses are listed in [samples/README.md](samples/REA
 - DejaVu Sans, bundled with Matplotlib, renders the report plot under the [DejaVu font license](licenses/DejaVu.txt). The training library auto-cached Arial locally. Its font metadata says copyright Monotype Corporation, all rights reserved. The repository does not distribute that font or the training plots.
 
 The integrated demo and the fine-tuned PyTorch checkpoint and ONNX export in models/ are distributed under [AGPL-3.0](licenses/AGPL-3.0.txt), following the published Ultralytics model terms. The inherited Apache-2.0 license and attribution remain in [LICENSE.md](LICENSE.md). Phase 2 added corpus preparation, training and held-out evaluation, and replaced the startup checkpoint with the measured export.
+
+Phase 3 added configurable ByteTrack and BoT-SORT from the same AGPL-licensed Ultralytics distribution alongside DeepSORT. Their matching code requires lap 0.5.14. Its installed license is BSD 2-Clause, copyright Tomas Kazmar.

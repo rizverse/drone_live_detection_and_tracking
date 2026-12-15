@@ -57,6 +57,7 @@ async def lifespan(app: FastAPI):
                 MODEL_PATH, confidence_threshold=MODEL_PROFILE.get("confidence", 0.5),
                 video_path=os.getenv("REPLAY_VIDEO"), image_size=MODEL_PROFILE.get("imgsz", 640),
                 nms_iou=MODEL_PROFILE.get("nms", 0.7),
+                tracker_name=os.getenv("REPLAY_TRACKER", DEFAULT_TRACKER),
             )
             
             # Define and set callbacks for WebSocket broadcasting
@@ -84,7 +85,7 @@ async def lifespan(app: FastAPI):
 # Initialize FastAPI app
 app = FastAPI(
     title="Drone Tracking API",
-    description="Real-time drone detection and tracking system",
+    description="Passive drone monitoring using local video replay",
     version="1.0.0",
     lifespan=lifespan
 )
@@ -102,6 +103,7 @@ app.add_middleware(
 app.mount("/static", StaticFiles(directory=BACKEND_DIR / "static"), name="static")
 
 # Global tracker instance
+DEFAULT_TRACKER = "bytetrack"
 PROJECT_DIR = BACKEND_DIR.parent
 MODEL_CONFIG = PROJECT_DIR / "config" / "model.json"
 MODEL_PROFILE = json.loads(MODEL_CONFIG.read_text(encoding="utf-8")) if MODEL_CONFIG.is_file() else {}
@@ -218,7 +220,7 @@ async def root():
         "version": "1.0.0",
         "endpoints": [
             "/video - Video stream",
-            "/camera/{action} - Camera control",
+            "/camera/{action} - Replay start or stop",
             "/detections/today - Today's detections",
             "/detections/ - All detections",
             "/ws - WebSocket connection"
@@ -395,6 +397,7 @@ async def health_check():
     return {
         "status": "healthy",
         "tracker_initialized": tracker is not None,
+        "tracker_method": tracker.tracker.name if tracker else None,
         "camera_running": tracker.is_camera_running() if tracker else False,
         "timestamp": datetime.now().isoformat()
     }

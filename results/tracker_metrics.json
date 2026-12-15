@@ -1,0 +1,93 @@
+{
+  "method": "One highest-confidence confirmed, detection-associated track per frame on each single-drone clip",
+  "fps_scope": "Per-clip shared decoding and inference time plus each tracker's association time",
+  "clips": {
+    "quadcopter-hover.webm": {
+      "frames": 256,
+      "trackers": {
+        "deepsort": {
+          "primary_unique_ids": 0,
+          "coverage_frames": 0,
+          "fragmentation": 0,
+          "adjacent_id_switches": 0,
+          "tracker_fps": 5363.334419920225,
+          "combined_fps": 41.23464584489229
+        },
+        "bytetrack": {
+          "primary_unique_ids": 0,
+          "coverage_frames": 0,
+          "fragmentation": 0,
+          "adjacent_id_switches": 0,
+          "tracker_fps": 4980.583710156522,
+          "combined_fps": 41.21029753041007
+        },
+        "botsort": {
+          "primary_unique_ids": 0,
+          "coverage_frames": 0,
+          "fragmentation": 0,
+          "adjacent_id_switches": 0,
+          "tracker_fps": 47.05765144209583,
+          "combined_fps": 22.06749024038124
+        }
+      }
+    },
+    "quadcopter-wind.webm": {
+      "frames": 1619,
+      "trackers": {
+        "deepsort": {
+          "primary_unique_ids": 3,
+          "coverage_frames": 61,
+          "fragmentation": 5,
+          "adjacent_id_switches": 0,
+          "tracker_fps": 538.3548579871417,
+          "combined_fps": 38.1857211688792
+        },
+        "bytetrack": {
+          "primary_unique_ids": 3,
+          "coverage_frames": 68,
+          "fragmentation": 5,
+          "adjacent_id_switches": 0,
+          "tracker_fps": 4331.072604617121,
+          "combined_fps": 40.71465942740103
+        },
+        "botsort": {
+          "primary_unique_ids": 3,
+          "coverage_frames": 68,
+          "fragmentation": 5,
+          "adjacent_id_switches": 0,
+          "tracker_fps": 49.66467387260433,
+          "combined_fps": 22.4894344610321
+        }
+      }
+    },
+    "drone-field-demo.mp4": {
+      "frames": 300,
+      "trackers": {
+        "deepsort": {
+          "primary_unique_ids": 4,
+          "coverage_frames": 235,
+          "fragmentation": 3,
+          "adjacent_id_switches": 0,
+          "tracker_fps": 34.18600563071429,
+          "combined_fps": 19.38389554539924
+        },
+        "bytetrack": {
+          "primary_unique_ids": 5,
+          "coverage_frames": 247,
+          "fragmentation": 11,
+          "adjacent_id_switches": 0,
+          "tracker_fps": 1986.5510423177354,
+          "combined_fps": 43.78117583624495
+        },
+        "botsort": {
+          "primary_unique_ids": 5,
+          "coverage_frames": 247,
+          "fragmentation": 11,
+          "adjacent_id_switches": 0,
+          "tracker_fps": 170.64252407723626,
+          "combined_fps": 35.46390339128072
+        }
+      }
+    }
+  }
+}
